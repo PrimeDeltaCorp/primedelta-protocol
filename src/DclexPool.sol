@@ -718,9 +718,11 @@ contract DclexPool is ERC20, AccessControlEnumerable, ReentrancyGuard {
     ///         `token.balanceOf(pool)` directly — the raw balances include
     ///         protocol fees that belong to the protocol, not to LPs.
     /// @return stockReserve Raw stock-token amount (post-fee), in stock token
-    ///         units (`balanceOf`, not shares). Value = stockReserve * oracle
-    ///         share price * num / den, from `stockToken.multiplier()`;
-    ///         multiply by num / den only to convert to shares.
+    ///         units (`balanceOf`, not shares). Value (1e18-scaled) =
+    ///         stockReserve * sharePrice / 1e18 * num / den, where sharePrice
+    ///         is the oracle price scaled to 1e18 and num / den come from
+    ///         `stockToken.multiplier()`; multiply by num / den alone to
+    ///         convert to shares.
     /// @return stablecoinReserve Stablecoin amount scaled to 1e18 (post-fee).
     ///         Divide by 1e12 to convert back to the underlying 6-decimal dUSD
     ///         unit.
