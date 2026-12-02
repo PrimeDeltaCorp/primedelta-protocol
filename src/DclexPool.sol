@@ -47,7 +47,7 @@ contract DclexPool is ERC20, AccessControlEnumerable, ReentrancyGuard {
     uint8 private constant DECIMALS = 18;
     uint8 private constant STABLECOIN_DECIMALS = 6;
     // Caps configured + runtime fee rate so `1e18 - feeRate` stays >= 0
-    // (at feeRate == 1e18 the swap returns zero output, never underflows).
+    // (at feeRate == 1e18 every swap path reverts, never underflows).
     uint256 private constant MAX_FEE_RATE = 1 ether;
     uint256 private constant FEE_RATE_TOLERANCE = 1;
     uint256 private constant SELL_RATE_ITERATIONS = 256;
@@ -278,8 +278,8 @@ contract DclexPool is ERC20, AccessControlEnumerable, ReentrancyGuard {
         stablecoinToken.safeTransfer(msg.sender, stablecoinToSend6);
         emit LiquidityRemoved(liquidityAmount, stocksToSend, stablecoinToSend6);
         // Last LP exited — re-open the pool for a fresh initialize() instead
-        // of bricking it forever (dclex-infrastructure#336). Protocol fees
-        // stay accounted in collectedProtocolFees* and survive across re-init.
+        // of bricking it forever. Protocol fees stay accounted in
+        // collectedProtocolFees* and survive across re-init.
         if (totalSupply() == 0) {
             initialized = false;
         }
@@ -713,10 +713,12 @@ contract DclexPool is ERC20, AccessControlEnumerable, ReentrancyGuard {
     ///         fees subtracted. Off-chain LP pricing must use these values, not
     ///         `token.balanceOf(pool)` directly — the raw balances include
     ///         protocol fees that belong to the protocol, not to LPs.
-    /// @return stockReserve Raw stock-token amount (post-fee). In the stock
-    ///         token's native unit (pre-multiplier shares); apply
-    ///         `stockToken.multiplier()` off-chain when displaying values that
-    ///         use a post-multiplier "token price" convention.
+    /// @return stockReserve Raw stock-token amount (post-fee), in stock token
+    ///         units (`balanceOf`, not shares). Value (1e18-scaled) =
+    ///         stockReserve * sharePrice / 1e18 * num / den, where sharePrice
+    ///         is the oracle price scaled to 1e18 and num / den come from
+    ///         `stockToken.multiplier()`; multiply by num / den alone to
+    ///         convert to shares.
     /// @return stablecoinReserve Stablecoin amount scaled to 1e18 (post-fee).
     ///         Divide by 1e12 to convert back to the underlying 6-decimal dUSD
     ///         unit.
