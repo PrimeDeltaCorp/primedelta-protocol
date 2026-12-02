@@ -240,7 +240,8 @@ contract FIOracleTest is Test {
     }
 
     function testUpdateEmitsPriceUpdated() public {
-        uint64 t = uint64(block.timestamp);
+        vm.warp(1_700_000_000);
+        uint64 t = uint64(block.timestamp) + 1;
 
         vm.expectEmit(address(oracle));
         emit PriceUpdated(AAPL_FEED_ID, 15230000000, -8, t);
@@ -248,26 +249,29 @@ contract FIOracleTest is Test {
     }
 
     function testSkippedUpdateEmitsNoPriceUpdated() public {
-        uint64 t = uint64(block.timestamp);
+        vm.warp(1_700_000_000);
+        uint64 t = uint64(block.timestamp) - 10;
 
         vm.expectEmit(address(oracle));
         emit PriceUpdated(AAPL_FEED_ID, 15230000000, -8, t);
         _updatePrice(AAPL_FEED_ID, 15230000000, -8, t);
 
         vm.recordLogs();
-        _updatePrice(AAPL_FEED_ID, 99999999, -8, t - 1);
+        _updatePrice(AAPL_FEED_ID, 99999999, -8, t - 20);
         _updatePrice(AAPL_FEED_ID, 16000000000, -8, t);
         assertEq(vm.getRecordedLogs().length, 0);
     }
 
     function testBatchUpdateEmitsPriceUpdatedPerStoredFeed() public {
+        vm.warp(1_700_000_000);
         bytes32 nvdaFeedId = bytes32(uint256(2));
-        uint64 t = uint64(block.timestamp);
+        uint64 t = uint64(block.timestamp) - 10;
+        uint64 ahead = uint64(block.timestamp) + 1;
 
         bytes[] memory updateData = new bytes[](3);
         updateData[0] = _signPrice(AAPL_FEED_ID, 15230000000, -8, t);
-        updateData[1] = _signPrice(nvdaFeedId, 87500000000, -8, t);
-        updateData[2] = _signPrice(AAPL_FEED_ID, 99999999, -8, t - 1);
+        updateData[1] = _signPrice(nvdaFeedId, 87500000000, -8, ahead);
+        updateData[2] = _signPrice(AAPL_FEED_ID, 99999999, -8, t - 5);
 
         vm.recordLogs();
         oracle.updatePriceFeeds(updateData);
@@ -275,7 +279,7 @@ contract FIOracleTest is Test {
 
         assertEq(logs.length, 2);
         _assertPriceUpdatedLog(logs[0], AAPL_FEED_ID, 15230000000, -8, t);
-        _assertPriceUpdatedLog(logs[1], nvdaFeedId, 87500000000, -8, t);
+        _assertPriceUpdatedLog(logs[1], nvdaFeedId, 87500000000, -8, ahead);
     }
 
     function _assertPriceUpdatedLog(
