@@ -178,13 +178,9 @@ contract DclexPool is ERC20, AccessControlEnumerable, ReentrancyGuard {
     ///      gate. Note the gate bounds who seeds, not the composition itself:
     ///      `addLiquidity` reads reserves, so tokens donated to the pool before
     ///      the seed still shift it — at the donor's own expense.
-    /// @param stockAmount Stock tokens to deposit.
-    /// @param stablecoinAmount Stablecoin to deposit, in its 6-decimal unit.
     /// @param recipient Receives the LP tokens. The deposits still come from
     ///        `msg.sender`, so a seeding helper can pay without holding a
     ///        position it has no way to transfer.
-    /// @param priceUpdateData Signed oracle updates pushed before pricing the
-    ///        deposit; may be empty.
     function initialize(
         uint256 stockAmount,
         uint256 stablecoinAmount,

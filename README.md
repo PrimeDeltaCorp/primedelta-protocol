@@ -17,6 +17,8 @@ Most integrators should call `DclexRouter` (primedelta-periphery, https://github
 
 To use DCLEX pools in your contract you need to make your contract implement the `IDclexSwapCallback` interface. Its `dclexSwapCallback` should be able to pay swap input tokens to the pool. Always verify that a payment request comes from the expected DCLEX pool, and cap the amount you pay.
 
+In the example below, call `doSomeSwap` with `msg.value` equal to the oracle fee exactly: the pool refunds any excess to the contract, which has no `receive()`, so the swap would revert.
+
 ```solidity
 import {IDclexSwapCallback} from "primedelta-protocol/IDclexSwapCallback.sol";
 import {DclexPool} from "primedelta-protocol/DclexPool.sol";
@@ -51,7 +53,6 @@ contract MyContract is IDclexSwapCallback {
         IERC20(token).safeTransfer(msg.sender, amount);
     }
 
-    // msg.value must be exactly the oracle fee: any excess is refunded to this contract, which has no receive().
     function doSomeSwap(
         address recipient,
         uint256 maxStablecoinIn,
