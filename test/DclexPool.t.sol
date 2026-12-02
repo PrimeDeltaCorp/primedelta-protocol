@@ -4068,6 +4068,14 @@ contract DclexPoolTest is Test, TestBalance {
         aaplPool.renounceRole(role, POOL_ADMIN);
     }
 
+    function testTheAdminRoleCannotBeGrantedToTheZeroAddress() public {
+        bytes32 role = aaplPool.DEFAULT_ADMIN_ROLE();
+        vm.expectRevert(DclexPool.DclexPool__ZeroAddress.selector);
+        vm.prank(POOL_ADMIN);
+        aaplPool.grantRole(role, address(0));
+        assertEq(aaplPool.getRoleMemberCount(role), 1);
+    }
+
     function testOneOfTwoAdminsCanBeRevokedButNotTheLastOne() public {
         bytes32 role = aaplPool.DEFAULT_ADMIN_ROLE();
         address secondAdmin = makeAddr("second_pool_admin");

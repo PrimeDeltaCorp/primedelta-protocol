@@ -775,6 +775,16 @@ contract DclexPool is ERC20, AccessControlEnumerable, ReentrancyGuard {
         return super.transferFrom(from, to, amount);
     }
 
+    function _grantRole(
+        bytes32 role,
+        address account
+    ) internal override returns (bool) {
+        if (role == DEFAULT_ADMIN_ROLE && account == address(0)) {
+            revert DclexPool__ZeroAddress();
+        }
+        return super._grantRole(role, account);
+    }
+
     function _revokeRole(
         bytes32 role,
         address account
