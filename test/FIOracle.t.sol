@@ -2,10 +2,18 @@
 pragma solidity ^0.8.26;
 
 import {Test, console} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {FIOracle} from "../src/FIOracle.sol";
 import {IPriceOracle} from "../src/IPriceOracle.sol";
 
 contract FIOracleTest is Test {
+    event PriceUpdated(
+        bytes32 indexed feedId,
+        int64 price,
+        int32 expo,
+        uint64 publishTime
+    );
+
     FIOracle internal oracle;
     uint256 internal signerKey = 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80;
     address internal signer;
@@ -229,6 +237,63 @@ contract FIOracleTest is Test {
         IPriceOracle.Price memory nvdaPrice = oracle.getPriceNoOlderThan(nvdaFeedId, 60);
         assertEq(aaplPrice.price, 15230000000);
         assertEq(nvdaPrice.price, 87500000000);
+    }
+
+    function testUpdateEmitsPriceUpdated() public {
+        uint64 t = uint64(block.timestamp);
+
+        vm.expectEmit(address(oracle));
+        emit PriceUpdated(AAPL_FEED_ID, 15230000000, -8, t);
+        _updatePrice(AAPL_FEED_ID, 15230000000, -8, t);
+    }
+
+    function testSkippedUpdateEmitsNoPriceUpdated() public {
+        uint64 t = uint64(block.timestamp);
+
+        vm.expectEmit(address(oracle));
+        emit PriceUpdated(AAPL_FEED_ID, 15230000000, -8, t);
+        _updatePrice(AAPL_FEED_ID, 15230000000, -8, t);
+
+        vm.recordLogs();
+        _updatePrice(AAPL_FEED_ID, 99999999, -8, t - 1);
+        _updatePrice(AAPL_FEED_ID, 16000000000, -8, t);
+        assertEq(vm.getRecordedLogs().length, 0);
+    }
+
+    function testBatchUpdateEmitsPriceUpdatedPerStoredFeed() public {
+        bytes32 nvdaFeedId = bytes32(uint256(2));
+        uint64 t = uint64(block.timestamp);
+
+        bytes[] memory updateData = new bytes[](3);
+        updateData[0] = _signPrice(AAPL_FEED_ID, 15230000000, -8, t);
+        updateData[1] = _signPrice(nvdaFeedId, 87500000000, -8, t);
+        updateData[2] = _signPrice(AAPL_FEED_ID, 99999999, -8, t - 1);
+
+        vm.recordLogs();
+        oracle.updatePriceFeeds(updateData);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        assertEq(logs.length, 2);
+        _assertPriceUpdatedLog(logs[0], AAPL_FEED_ID, 15230000000, -8, t);
+        _assertPriceUpdatedLog(logs[1], nvdaFeedId, 87500000000, -8, t);
+    }
+
+    function _assertPriceUpdatedLog(
+        Vm.Log memory log,
+        bytes32 feedId,
+        int64 price,
+        int32 expo,
+        uint64 publishTime
+    ) internal view {
+        assertEq(log.emitter, address(oracle));
+        assertEq(log.topics.length, 2);
+        assertEq(log.topics[0], PriceUpdated.selector);
+        assertEq(log.topics[1], feedId);
+        (int64 loggedPrice, int32 loggedExpo, uint64 loggedPublishTime) = abi
+            .decode(log.data, (int64, int32, uint64));
+        assertEq(loggedPrice, price);
+        assertEq(loggedExpo, expo);
+        assertEq(loggedPublishTime, publishTime);
     }
 
     function testGetUpdateFeeReturnsZeroByDefault() public view {
