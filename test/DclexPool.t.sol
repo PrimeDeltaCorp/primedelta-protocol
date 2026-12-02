@@ -4173,6 +4173,20 @@ contract DclexPoolTest is Test, TestBalance {
         aaplPool.initialize(1 ether, 1e6, address(this), PRICE_DATA);
     }
 
+    function testAPositivePriceWithAnExponentTooLargeToScaleRevertsCleanly() public {
+        updateRawPrice(AAPL_PRICE_FEED_ID, type(int64).max, -96);
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.initialize(1 ether, 1e6, address(this), PRICE_DATA);
+
+        updateRawPrice(AAPL_PRICE_FEED_ID, 1, -255);
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.initialize(1 ether, 1e6, address(this), PRICE_DATA);
+
+        updateRawPrice(AAPL_PRICE_FEED_ID, type(int64).max, -77);
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.initialize(1 ether, 1e6, address(this), PRICE_DATA);
+    }
+
     function testInitializeRevertsOnAPriceThatScalesToZero() public {
         updateRawPrice(AAPL_PRICE_FEED_ID, 9, -19);
         vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);

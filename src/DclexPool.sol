@@ -485,7 +485,7 @@ contract DclexPool is ERC20, AccessControlEnumerable, ReentrancyGuard {
         int32 expo,
         uint8 targetDecimals
     ) private pure returns (uint256) {
-        if (price <= 0 || expo > 0 || expo < -255) {
+        if (price <= 0 || expo > 0 || expo < -77) {
             revert DclexPool__InvalidPriceOrExponent();
         }
         uint8 priceDecimals = uint8(uint32(-1 * expo));
