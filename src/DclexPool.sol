@@ -42,6 +42,7 @@ contract DclexPool is ERC20, AccessControlEnumerable, ReentrancyGuard {
     error DclexPool__InvalidStablecoinDecimals();
     error DclexPool__ZeroAddress();
     error DclexPool__InvalidFeeRecipient();
+    error DclexPool__CannotRemoveLastAdmin();
 
     uint256 private constant MAX_PROTOCOL_FEE_RATE = 0.15 ether;
     uint8 private constant DECIMALS = 18;
@@ -484,19 +485,22 @@ contract DclexPool is ERC20, AccessControlEnumerable, ReentrancyGuard {
         int32 expo,
         uint8 targetDecimals
     ) private pure returns (uint256) {
-        if (price < 0 || expo > 0 || expo < -255) {
+        if (price <= 0 || expo > 0 || expo < -255) {
             revert DclexPool__InvalidPriceOrExponent();
         }
         uint8 priceDecimals = uint8(uint32(-1 * expo));
+        uint256 converted;
         if (targetDecimals >= priceDecimals) {
-            return
+            converted =
                 uint256(uint64(price)) *
                 10 ** uint32(targetDecimals - priceDecimals);
         } else {
-            return
+            converted =
                 uint256(uint64(price)) /
                 10 ** uint32(priceDecimals - targetDecimals);
         }
+        if (converted == 0) revert DclexPool__InvalidPriceOrExponent();
+        return converted;
     }
 
     function buyRateAt(
@@ -769,5 +773,19 @@ contract DclexPool is ERC20, AccessControlEnumerable, ReentrancyGuard {
             revert InvalidDID();
         }
         return super.transferFrom(from, to, amount);
+    }
+
+    function _revokeRole(
+        bytes32 role,
+        address account
+    ) internal override returns (bool) {
+        bool revoked = super._revokeRole(role, account);
+        if (
+            role == DEFAULT_ADMIN_ROLE &&
+            getRoleMemberCount(DEFAULT_ADMIN_ROLE) == 0
+        ) {
+            revert DclexPool__CannotRemoveLastAdmin();
+        }
+        return revoked;
     }
 }

@@ -197,6 +197,11 @@ contract DclexPoolTest is Test, TestBalance {
         priceOracle.setPrice(priceFeedId, price);
     }
 
+    function updateRawPrice(bytes32 priceFeedId, int64 price, int32 expo) private {
+        skip(1);
+        priceOracle.setRawPrice(priceFeedId, price, expo);
+    }
+
     // Approves the redeployed pool for `account`, mirroring the approve
     // portion of `setupAccount`. Used by the redeploy helpers below — the
     // old pool's allowances point at the previous pool address and don't
@@ -4027,5 +4032,161 @@ contract DclexPoolTest is Test, TestBalance {
             withoutCut,
             "the protocol cut leaving the reserves was not priced in"
         );
+    }
+
+    function testTheOnlyAdminCannotRenounceTheAdminRole() public {
+        bytes32 role = aaplPool.DEFAULT_ADMIN_ROLE();
+        vm.expectRevert(DclexPool.DclexPool__CannotRemoveLastAdmin.selector);
+        vm.prank(POOL_ADMIN);
+        aaplPool.renounceRole(role, POOL_ADMIN);
+        assertTrue(aaplPool.hasRole(role, POOL_ADMIN));
+        assertEq(aaplPool.getRoleMemberCount(role), 1);
+    }
+
+    function testTheOnlyAdminCannotBeRevoked() public {
+        bytes32 role = aaplPool.DEFAULT_ADMIN_ROLE();
+        vm.expectRevert(DclexPool.DclexPool__CannotRemoveLastAdmin.selector);
+        vm.prank(POOL_ADMIN);
+        aaplPool.revokeRole(role, POOL_ADMIN);
+        assertTrue(aaplPool.hasRole(role, POOL_ADMIN));
+        assertEq(aaplPool.getRoleMemberCount(role), 1);
+    }
+
+    function testOneOfTwoAdminsCanRenounceButNotTheLastOne() public {
+        bytes32 role = aaplPool.DEFAULT_ADMIN_ROLE();
+        address secondAdmin = makeAddr("second_pool_admin");
+        vm.prank(POOL_ADMIN);
+        aaplPool.grantRole(role, secondAdmin);
+
+        vm.prank(secondAdmin);
+        aaplPool.renounceRole(role, secondAdmin);
+        assertFalse(aaplPool.hasRole(role, secondAdmin));
+        assertEq(aaplPool.getRoleMemberCount(role), 1);
+
+        vm.expectRevert(DclexPool.DclexPool__CannotRemoveLastAdmin.selector);
+        vm.prank(POOL_ADMIN);
+        aaplPool.renounceRole(role, POOL_ADMIN);
+    }
+
+    function testOneOfTwoAdminsCanBeRevokedButNotTheLastOne() public {
+        bytes32 role = aaplPool.DEFAULT_ADMIN_ROLE();
+        address secondAdmin = makeAddr("second_pool_admin");
+        vm.startPrank(POOL_ADMIN);
+        aaplPool.grantRole(role, secondAdmin);
+        aaplPool.revokeRole(role, secondAdmin);
+        assertFalse(aaplPool.hasRole(role, secondAdmin));
+        assertEq(aaplPool.getRoleMemberCount(role), 1);
+
+        vm.expectRevert(DclexPool.DclexPool__CannotRemoveLastAdmin.selector);
+        aaplPool.revokeRole(role, POOL_ADMIN);
+        vm.stopPrank();
+    }
+
+    function testAdminHandoverMovesFeeControlAndProtectsTheNewAdmin()
+        public
+        feeCurveAndProtocolFee(0.1 ether, 0, 0.1 ether)
+        liquidityMinted
+    {
+        bytes32 role = aaplPool.DEFAULT_ADMIN_ROLE();
+        address newAdmin = makeAddr("new_pool_admin");
+        aaplPool.swapExactOutput(false, 300e6, address(this), "", PRICE_DATA);
+
+        vm.startPrank(POOL_ADMIN);
+        aaplPool.grantRole(role, newAdmin);
+        aaplPool.renounceRole(role, POOL_ADMIN);
+        vm.stopPrank();
+        assertEq(aaplPool.getRoleMemberCount(role), 1);
+        assertEq(aaplPool.getRoleMember(role, 0), newAdmin);
+
+        vm.expectRevert(
+            abi.encodeWithSignature(
+                "AccessControlUnauthorizedAccount(address,bytes32)",
+                POOL_ADMIN,
+                role
+            )
+        );
+        vm.prank(POOL_ADMIN);
+        aaplPool.withdrawCollectedProtocolFees();
+
+        (uint256 stockFees, ) = aaplPool.collectedProtocolFees();
+        uint256 recipientBefore = aaplStock.balanceOf(FEE_RECIPIENT);
+        vm.prank(newAdmin);
+        aaplPool.withdrawCollectedProtocolFees();
+        assertEq(aaplStock.balanceOf(FEE_RECIPIENT) - recipientBefore, stockFees);
+
+        vm.expectRevert(DclexPool.DclexPool__CannotRemoveLastAdmin.selector);
+        vm.prank(newAdmin);
+        aaplPool.renounceRole(role, newAdmin);
+    }
+
+    function testSwapExactInputRevertsOnAZeroPriceUpdate() public liquidityMinted {
+        bytes[] memory priceData = new bytes[](1);
+        priceData[0] = priceOracle.getUpdatePriceData(AAPL_PRICE_FEED_ID, 0);
+
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.swapExactInput(true, 10e6, address(this), "", priceData);
+
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.swapExactInput(false, 10 ether, address(this), "", priceData);
+    }
+
+    function testSwapExactOutputRevertsOnAZeroPriceUpdate() public liquidityMinted {
+        bytes[] memory priceData = new bytes[](1);
+        priceData[0] = priceOracle.getUpdatePriceData(AAPL_PRICE_FEED_ID, 0);
+
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.swapExactOutput(true, 10 ether, address(this), "", priceData);
+
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.swapExactOutput(false, 10e6, address(this), "", priceData);
+    }
+
+    function testInitializeRevertsOnAZeroPrice() public {
+        updatePrice(AAPL_PRICE_FEED_ID, 0);
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.initialize(1 ether, 1e6, address(this), PRICE_DATA);
+        assertEq(aaplPool.totalSupply(), 0);
+    }
+
+    function testZeroPriceLeavesTheRatioBasedLiquidityPathsOpen() public liquidityMinted {
+        updatePrice(AAPL_PRICE_FEED_ID, 0);
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.swapExactInput(true, 10e6, address(this), "", PRICE_DATA);
+
+        aaplPool.addLiquidity(100 ether, type(uint256).max, type(uint256).max, block.timestamp);
+        assertEq(aaplPool.balanceOf(address(this)), 100 ether);
+        aaplPool.removeLiquidity(100 ether, 0, 0, block.timestamp);
+        assertEq(aaplPool.balanceOf(address(this)), 0);
+    }
+
+    function testZeroPriceRevertsCleanlyEvenWithAnExponentTooLargeToScale() public {
+        updateRawPrice(AAPL_PRICE_FEED_ID, 0, -100);
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.initialize(1 ether, 1e6, address(this), PRICE_DATA);
+    }
+
+    function testInitializeRevertsOnAPriceThatScalesToZero() public {
+        updateRawPrice(AAPL_PRICE_FEED_ID, 9, -19);
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.initialize(1 ether, 1e6, address(this), PRICE_DATA);
+
+        updateRawPrice(AAPL_PRICE_FEED_ID, 10, -19);
+        aaplPool.initialize(1 ether, 1e6, address(this), PRICE_DATA);
+        assertEq(aaplPool.totalSupply(), 1e18 + 1);
+    }
+
+    function testSwapRevertsOnAPriceThatScalesToZero() public liquidityMinted {
+        updateRawPrice(AAPL_PRICE_FEED_ID, 9, -19);
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.swapExactInput(true, 10e6, address(this), "", PRICE_DATA);
+
+        vm.expectRevert(DclexPool.DclexPool__InvalidPriceOrExponent.selector);
+        aaplPool.swapExactOutput(false, 10e6, address(this), "", PRICE_DATA);
+
+        updateRawPrice(AAPL_PRICE_FEED_ID, 1, 0);
+        uint256 stockOut = aaplPool.swapExactInput(
+            true, 10e6, address(this), "", PRICE_DATA
+        );
+        assertEq(stockOut, 10 ether);
     }
 }

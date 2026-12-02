@@ -21,6 +21,14 @@ contract MockPriceOracle is IPriceOracle {
         _writePrice(id, price18);
     }
 
+    function setRawPrice(bytes32 id, int64 price, int32 expo) external {
+        prices[id] = Price({
+            price: price,
+            expo: expo,
+            publishTime: uint64(block.timestamp)
+        });
+    }
+
     /// @notice Encode (feedId, priceWei) into the bytes blob expected by
     ///         `updatePriceFeeds`. Mirrors the helper that
     ///         `pythMock.getUpdatePriceData` provided in the legacy tests.
