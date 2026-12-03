@@ -37,6 +37,12 @@ contract FIOracle is IPriceOracle, AccessControl {
     event TrustedSignerUpdated(address newSigner);
     event PricePerUpdateChanged(uint256 pricePerUpdate);
     event FeeRecipientChanged(address feeRecipient);
+    event PriceUpdated(
+        bytes32 indexed feedId,
+        int64 price,
+        int32 expo,
+        uint64 publishTime
+    );
 
     constructor(address _trustedSigner, address admin) {
         if (_trustedSigner == address(0)) revert InvalidTrustedSigner();
@@ -162,6 +168,7 @@ contract FIOracle is IPriceOracle, AccessControl {
         uint64 observedAt = publishTime < uint64(block.timestamp)
             ? publishTime
             : uint64(block.timestamp);
+        emit PriceUpdated(feedId, price, expo, publishTime);
         priceFeeds[feedId] = StoredPrice(price, expo, publishTime, observedAt);
     }
 }
