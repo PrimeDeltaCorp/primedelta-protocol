@@ -6,6 +6,9 @@
     "rev": "81df7a1a97ab719d65013ab6e6369a58835b882c"
   },
   "lib/openzeppelin-contracts": {
-    "rev": "48ab75f29abaa315fad7fa7b8338f92bb07376a7"
+    "tag": {
+      "name": "v5.7.0",
+      "rev": "cab19933c33c2ad1d4c7a84864a3601dddfd16f3"
+    }
   }
 }
