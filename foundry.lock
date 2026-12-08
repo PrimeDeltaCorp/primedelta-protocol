@@ -1,6 +1,6 @@
 {
   "lib/dclex-blockchain": {
-    "rev": "304c41b42ed52b56edb5e0ed5cec937aed9bd2b9"
+    "rev": "568ef88b741726101497ad65a767f1ca42a042bd"
   },
   "lib/forge-std": {
     "rev": "81df7a1a97ab719d65013ab6e6369a58835b882c"
