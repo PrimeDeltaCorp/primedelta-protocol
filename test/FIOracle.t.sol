@@ -151,6 +151,23 @@ contract FIOracleTest is Test {
         assertEq(p.price, 15230000000);
     }
 
+    function testAcceptsBackendSignerVector() public {
+        address oracleAddr = 0x43f9008993c42387E3bB60d4b12ca3B00105baA1;
+        deployCodeTo("FIOracle.sol:FIOracle", abi.encode(signer, admin), oracleAddr);
+        vm.warp(1765584000);
+        bytes[] memory updateData = new bytes[](1);
+        updateData[0] = hex"49f6b65cb1de6b10eaf75e7c03ca029c306d0357e91b5311b175084a5ad5568800000002540be400fffffff800000000693cac80c453dd7457cc839043f26fd4d34c43c9f86cdfae862d128316281ab72d4462926c7cd13b9198ebe0e4ea096e96358eb28784248b0a47ddeb1d544099794935e21b";
+
+        FIOracle(oracleAddr).updatePriceFeeds(updateData);
+
+        IPriceOracle.Price memory p = FIOracle(oracleAddr).getPriceNoOlderThan(
+            0x49f6b65cb1de6b10eaf75e7c03ca029c306d0357e91b5311b175084a5ad55688,
+            60
+        );
+        assertEq(p.price, 10000000000);
+        assertEq(p.expo, -8);
+    }
+
     function testRejectsInvalidDataLength() public {
         bytes[] memory updateData = new bytes[](1);
         updateData[0] = hex"deadbeef";
