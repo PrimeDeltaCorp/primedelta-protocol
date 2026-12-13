@@ -2,6 +2,7 @@
 pragma solidity 0.8.39;
 
 import {IPriceOracle} from "./IPriceOracle.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
@@ -80,8 +81,8 @@ contract FIOracle is IPriceOracle, AccessControl {
     ///        price: int64 (8 bytes)
     ///        expo: int32 (4 bytes)
     ///        publishTime: uint64 (8 bytes)
-    ///        signature: the rest, checked with SignatureChecker against trustedSigner
-    ///        (65 bytes r ‖ s ‖ v for an EOA signer, any length for an ERC-1271 signer)
+    ///        signature: the rest, an ECDSA signature by trustedSigner (65 bytes r ‖ s ‖ v)
+    ///        or any non-empty signature its ERC-1271 isValidSignature accepts
     function updatePriceFeeds(
         bytes[] calldata updateData
     ) external payable override {
@@ -141,7 +142,7 @@ contract FIOracle is IPriceOracle, AccessControl {
             return;
         }
 
-        bytes32 messageHash = keccak256(
+        bytes32 digest = keccak256(
             abi.encodePacked(
                 address(this),
                 feedId,
@@ -149,13 +150,12 @@ contract FIOracle is IPriceOracle, AccessControl {
                 expo,
                 publishTime
             )
-        );
+        ).toEthSignedMessageHash();
+        bytes calldata signature = data[52:];
+        (address recovered, ECDSA.RecoverError err, ) = ECDSA.tryRecoverCalldata(digest, signature);
         if (
-            !SignatureChecker.isValidSignatureNowCalldata(
-                trustedSigner,
-                messageHash.toEthSignedMessageHash(),
-                data[52:]
-            )
+            (err != ECDSA.RecoverError.NoError || recovered != trustedSigner) &&
+            !SignatureChecker.isValidERC1271SignatureNowCalldata(trustedSigner, digest, signature)
         ) {
             revert InvalidSignature();
         }

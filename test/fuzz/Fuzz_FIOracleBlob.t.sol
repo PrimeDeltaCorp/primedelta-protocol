@@ -294,7 +294,7 @@ contract Fuzz_FIOracleBlob is Test {
     }
 
     /// A fully random (v, r, s) over a fresh feed is NEVER accepted as a write.
-    /// OZ ECDSA.recover may revert (high-s / bad v) or recover a junk address;
+    /// OZ ECDSA.tryRecover rejects it (high-s / bad v) or recovers a junk address;
     /// either way the trusted signer is never matched, so nothing is stored.
     function testFuzz_randomSigNeverStored(
         uint256 feedSeed,
@@ -333,7 +333,7 @@ contract Fuzz_FIOracleBlob is Test {
     /// A blob with signature bytes PROCEEDS past the length check (contrast
     /// with (1)): a well-formed but wrong-signer blob reverts InvalidSignature,
     /// NOT InvalidUpdateData.
-    function test_exactLengthProceedsPastLengthGate() public {
+    function test_signedBlobProceedsPastLengthGate() public {
         bytes memory blob = _sign(0xBEEF, bytes32(uint256(9)), 5, -8, uint64(block.timestamp));
         assertEq(blob.length, 117, "blob must be 117 bytes");
         vm.expectRevert(FIOracle.InvalidSignature.selector);

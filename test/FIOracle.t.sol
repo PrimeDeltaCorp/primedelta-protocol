@@ -70,22 +70,26 @@ contract FIOracleTest is Test {
         int32 expo,
         uint64 publishTime
     ) internal view returns (bytes memory) {
-        bytes32 messageHash = keccak256(
-            abi.encodePacked(
-                oracleAddr,
-                feedId,
-                price,
-                expo,
-                publishTime
-            )
-        );
-        bytes32 ethSignedHash = _toEthSignedMessageHash(messageHash);
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, ethSignedHash);
+        (uint8 v, bytes32 r, bytes32 s) =
+            vm.sign(signerKey, _priceDigestFor(oracleAddr, feedId, price, expo, publishTime));
         return abi.encodePacked(feedId, price, expo, publishTime, r, s, v);
     }
 
-    function _toEthSignedMessageHash(bytes32 hash) internal pure returns (bytes32) {
-        return keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", hash));
+    function _priceDigest(bytes32 feedId, int64 price, int32 expo, uint64 publishTime)
+        internal
+        view
+        returns (bytes32)
+    {
+        return _priceDigestFor(address(oracle), feedId, price, expo, publishTime);
+    }
+
+    function _priceDigestFor(address oracleAddr, bytes32 feedId, int64 price, int32 expo, uint64 publishTime)
+        internal
+        pure
+        returns (bytes32)
+    {
+        bytes32 messageHash = keccak256(abi.encodePacked(oracleAddr, feedId, price, expo, publishTime));
+        return keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", messageHash));
     }
 
     function _updatePrice(
@@ -112,17 +116,8 @@ contract FIOracleTest is Test {
         uint256 wrongKey = 0xdead;
         address wrongSigner = vm.addr(wrongKey);
 
-        bytes32 messageHash = keccak256(
-            abi.encodePacked(
-                address(oracle),
-                AAPL_FEED_ID,
-                int64(100),
-                int32(-8),
-                uint64(block.timestamp)
-            )
-        );
-        bytes32 ethSignedHash = _toEthSignedMessageHash(messageHash);
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongKey, ethSignedHash);
+        (uint8 v, bytes32 r, bytes32 s) =
+            vm.sign(wrongKey, _priceDigest(AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp)));
 
         bytes[] memory updateData = new bytes[](1);
         updateData[0] = abi.encodePacked(AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp), r, s, v);
@@ -203,10 +198,8 @@ contract FIOracleTest is Test {
     }
 
     function testRejectsVrsOrderedSignature() public {
-        bytes32 messageHash = keccak256(
-            abi.encodePacked(address(oracle), AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp))
-        );
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, _toEthSignedMessageHash(messageHash));
+        (uint8 v, bytes32 r, bytes32 s) =
+            vm.sign(signerKey, _priceDigest(AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp)));
         bytes[] memory updateData = new bytes[](1);
         updateData[0] = abi.encodePacked(AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp), v, r, s);
 
@@ -219,10 +212,8 @@ contract FIOracleTest is Test {
         vm.prank(admin);
         oracle.setTrustedSigner(address(contractSigner));
 
-        bytes32 messageHash = keccak256(
-            abi.encodePacked(address(oracle), AAPL_FEED_ID, int64(15230000000), int32(-8), uint64(block.timestamp))
-        );
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, _toEthSignedMessageHash(messageHash));
+        (uint8 v, bytes32 r, bytes32 s) =
+            vm.sign(signerKey, _priceDigest(AAPL_FEED_ID, int64(15230000000), int32(-8), uint64(block.timestamp)));
         bytes memory signature = abi.encode(abi.encodePacked(r, s, v), new bytes(2420));
         bytes[] memory updateData = new bytes[](1);
         updateData[0] = abi.encodePacked(AAPL_FEED_ID, int64(15230000000), int32(-8), uint64(block.timestamp), signature);
@@ -232,15 +223,21 @@ contract FIOracleTest is Test {
         assertEq(oracle.getPriceNoOlderThan(AAPL_FEED_ID, 60).price, 15230000000);
     }
 
+    function testAcceptsDelegatedSignerUsingItsOwnKey() public {
+        vm.etch(signer, abi.encodePacked(hex"ef0100", address(new RevertingPriceSigner())));
+
+        _updatePrice(AAPL_FEED_ID, 15230000000, -8, uint64(block.timestamp));
+
+        assertEq(oracle.getPriceNoOlderThan(AAPL_FEED_ID, 60).price, 15230000000);
+    }
+
     function testRejectsContractSignerThatDoesNotApprove() public {
         ERC1271PriceSigner contractSigner = new ERC1271PriceSigner(makeAddr("other key"));
         vm.prank(admin);
         oracle.setTrustedSigner(address(contractSigner));
 
-        bytes32 messageHash = keccak256(
-            abi.encodePacked(address(oracle), AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp))
-        );
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, _toEthSignedMessageHash(messageHash));
+        (uint8 v, bytes32 r, bytes32 s) =
+            vm.sign(signerKey, _priceDigest(AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp)));
         bytes[] memory updateData = new bytes[](1);
         updateData[0] = abi.encodePacked(
             AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp), abi.encode(abi.encodePacked(r, s, v), "")
