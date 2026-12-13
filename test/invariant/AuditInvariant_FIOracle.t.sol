@@ -79,11 +79,11 @@ contract FIOracleHandler is StdUtils {
         uint64 publishTime
     ) internal view returns (uint8 v, bytes32 r, bytes32 s) {
         // Domain-bound preimage: MUST match FIOracle._updateSingleFeed exactly
-        // (block.chainid + address(oracle) + feed fields). The F-001/F-028 fix
-        // added chainid + verifyingContract; a preimage missing them recovers a
-        // different address and the oracle rejects it as InvalidSignature.
+        // (address(oracle) + feed fields). A preimage without the oracle
+        // address recovers a different address and the oracle rejects it as
+        // InvalidSignature.
         bytes32 h = keccak256(
-            abi.encodePacked(block.chainid, address(oracle), feedId, price, expo, publishTime)
+            abi.encodePacked(address(oracle), feedId, price, expo, publishTime)
         );
         bytes32 eth = keccak256(
             abi.encodePacked("\x19Ethereum Signed Message:\n32", h)

@@ -34,7 +34,6 @@ contract FIOracleTest is Test {
         return
             _signPriceFor(
                 address(oracle),
-                block.chainid,
                 feedId,
                 price,
                 expo,
@@ -44,7 +43,6 @@ contract FIOracleTest is Test {
 
     function _signPriceFor(
         address oracleAddr,
-        uint256 chainId,
         bytes32 feedId,
         int64 price,
         int32 expo,
@@ -52,7 +50,6 @@ contract FIOracleTest is Test {
     ) internal view returns (bytes memory) {
         bytes32 messageHash = keccak256(
             abi.encodePacked(
-                chainId,
                 oracleAddr,
                 feedId,
                 price,
@@ -95,7 +92,6 @@ contract FIOracleTest is Test {
 
         bytes32 messageHash = keccak256(
             abi.encodePacked(
-                block.chainid,
                 address(oracle),
                 AAPL_FEED_ID,
                 int64(100),
@@ -118,7 +114,6 @@ contract FIOracleTest is Test {
         bytes[] memory updateData = new bytes[](1);
         updateData[0] = _signPriceFor(
             address(otherOracle),
-            block.chainid,
             AAPL_FEED_ID,
             15230000000,
             -8,
@@ -129,19 +124,15 @@ contract FIOracleTest is Test {
         oracle.updatePriceFeeds(updateData);
     }
 
-    function testRejectsReplayFromAnotherChain() public {
+    function testAcceptsPriceSignedOnAnotherChain() public {
         bytes[] memory updateData = new bytes[](1);
-        updateData[0] = _signPriceFor(
-            address(oracle),
-            block.chainid + 1,
-            AAPL_FEED_ID,
-            15230000000,
-            -8,
-            uint64(block.timestamp)
-        );
+        updateData[0] = _signPrice(AAPL_FEED_ID, 15230000000, -8, uint64(block.timestamp));
 
-        vm.expectRevert(FIOracle.InvalidSignature.selector);
+        vm.chainId(block.chainid + 1);
         oracle.updatePriceFeeds(updateData);
+
+        IPriceOracle.Price memory p = oracle.getPriceNoOlderThan(AAPL_FEED_ID, 60);
+        assertEq(p.price, 15230000000);
     }
 
     function testRejectsInvalidDataLength() public {

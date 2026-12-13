@@ -20,7 +20,7 @@ pragma solidity ^0.8.26;
 //   (6) INV-TRUST  a blob from a NON-trusted key is rejected / never stored
 //
 // The domain preimage MUST match the contract exactly (F-001/F-028 fix):
-//   keccak256(abi.encodePacked(chainid, address(oracle), feedId, price, expo,
+//   keccak256(abi.encodePacked(address(oracle), feedId, price, expo,
 //   publishTime))  ->  toEthSignedMessageHash (EIP-191).
 //
 // Run:
@@ -69,7 +69,6 @@ contract Fuzz_FIOracleBlob is Test {
     ) internal view returns (bytes memory) {
         bytes32 h = keccak256(
             abi.encodePacked(
-                block.chainid,
                 address(oracle),
                 feedId,
                 price,
@@ -376,7 +375,6 @@ contract FIOracleMonoHandler is StdUtils {
     ) internal view returns (bytes memory) {
         bytes32 h = keccak256(
             abi.encodePacked(
-                block.chainid,
                 address(oracle),
                 feedId,
                 price,

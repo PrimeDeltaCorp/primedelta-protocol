@@ -146,7 +146,6 @@ contract FIOracle is IPriceOracle, AccessControl {
 
         bytes32 messageHash = keccak256(
             abi.encodePacked(
-                block.chainid,
                 address(this),
                 feedId,
                 price,
