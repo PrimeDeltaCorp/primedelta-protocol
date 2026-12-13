@@ -68,7 +68,7 @@ contract FIOracleHandler is StdUtils {
         bytes32 r,
         bytes32 s
     ) internal pure returns (bytes memory) {
-        return abi.encodePacked(feedId, price, expo, publishTime, v, r, s);
+        return abi.encodePacked(feedId, price, expo, publishTime, r, s, v);
     }
 
     function _signWith(

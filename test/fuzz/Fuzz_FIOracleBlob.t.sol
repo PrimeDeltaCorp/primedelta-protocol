@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.26;
 
-// PrimeDelta audit — Phase 2 PROPERTY-BASED FUZZING for FIOracle's 117-byte
+// PrimeDelta audit — Phase 2 PROPERTY-BASED FUZZING for FIOracle's
 // blob parser (`_updateSingleFeed`) and `updatePriceFeeds`.
 //
 // Reference catalog: audit-round2/testplan/02-fuzzing.md, Group E (FZ-ORA).
@@ -12,7 +12,7 @@ pragma solidity ^0.8.26;
 // mirroring the style of test/invariant/AuditInvariant_FIOracle.t.sol.
 //
 // Properties (all fuzzed, asserting the PROPERTY not a single example):
-//   (1) FZ-ORA-01  length != 117            -> revert InvalidUpdateData
+//   (1) FZ-ORA-01  length <= 52 (no sig)    -> revert InvalidUpdateData
 //   (2) FZ-ORA-02  domain-signed, fresh pt  -> ACCEPTED and stored verbatim
 //   (3) FZ-ORA-04  pt > now + MAX_CLOCK_SKEW -> revert FuturePublishTime
 //   (4) FZ-ORA-05  pt <= stored             -> silent no-op (no revert/downgrade)
@@ -59,7 +59,7 @@ contract Fuzz_FIOracleBlob is Test {
 
     // ---------------------------- helpers ----------------------------
 
-    /// Build a 117-byte blob signed by `key` over the exact contract preimage.
+    /// Build a blob (payload + 65-byte r,s,v) signed by `key` over the exact contract preimage.
     function _sign(
         uint256 key,
         bytes32 feedId,
@@ -80,7 +80,7 @@ contract Fuzz_FIOracleBlob is Test {
             abi.encodePacked("\x19Ethereum Signed Message:\n32", h)
         );
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, eth);
-        return abi.encodePacked(feedId, price, expo, publishTime, v, r, s);
+        return abi.encodePacked(feedId, price, expo, publishTime, r, s, v);
     }
 
     function _one(bytes memory blob) internal pure returns (bytes[] memory a) {
@@ -104,31 +104,37 @@ contract Fuzz_FIOracleBlob is Test {
     }
 
     // ======================================================================
-    // (1) FZ-ORA-01 — length != 117 ALWAYS reverts InvalidUpdateData.
-    // Fuzz arbitrary blob content of arbitrary length; the length check is the
-    // very first thing `_updateSingleFeed` does, so content is irrelevant.
+    // (1) FZ-ORA-01 — a blob without signature bytes (length <= 52) ALWAYS
+    // reverts InvalidUpdateData; any longer garbage blob never stores a price.
     // ======================================================================
-    function testFuzz_malformedLengthReverts(bytes memory data) public {
-        vm.assume(data.length != 117);
-        vm.expectRevert(FIOracle.InvalidUpdateData.selector);
-        oracle.updatePriceFeeds(_one(data));
-    }
-
-    /// Same property, but sweeping the length dimension densely (incl. the
-    /// off-by-one neighborhood 116/118) with structured filler bytes so every
-    /// length in [0,300]\{117} is exercised, not just the ones fuzzing samples.
-    function testFuzz_everyLengthButExactReverts(
+    function testFuzz_everyShortLengthReverts(
         uint16 len,
         bytes32 filler
     ) public {
-        len = uint16(bound(len, 0, 300));
-        vm.assume(len != 117);
+        len = uint16(bound(len, 0, 52));
         bytes memory data = new bytes(len);
         for (uint256 i = 0; i < len; ++i) {
             data[i] = filler[i % 32];
         }
         vm.expectRevert(FIOracle.InvalidUpdateData.selector);
         oracle.updatePriceFeeds(_one(data));
+    }
+
+    function testFuzz_garbageBlobNeverStored(
+        uint16 len,
+        bytes32 filler
+    ) public {
+        len = uint16(bound(len, 53, 600));
+        bytes memory data = new bytes(len);
+        for (uint256 i = 0; i < len; ++i) {
+            data[i] = filler[(i * 7) % 32];
+        }
+        bytes32 feedId;
+        assembly {
+            feedId := mload(add(data, 32))
+        }
+        try oracle.updatePriceFeeds(_one(data)) {} catch {}
+        assertEq(_stored(feedId), 0, "garbage blob stored a price");
     }
 
     // ======================================================================
@@ -308,9 +314,9 @@ contract Fuzz_FIOracleBlob is Test {
             price,
             expo,
             publishTime,
-            v,
             r,
-            s
+            s,
+            v
         );
         try oracle.updatePriceFeeds(_one(blob)) {} catch {}
 
@@ -324,9 +330,9 @@ contract Fuzz_FIOracleBlob is Test {
 
     // ------------------------ deterministic proofs ------------------------
 
-    /// A 117-byte blob PROCEEDS past the length check (contrast with (1)): a
-    /// well-formed but wrong-signer blob reverts InvalidSignature, NOT
-    /// InvalidUpdateData — proving the length gate is length-exact.
+    /// A blob with signature bytes PROCEEDS past the length check (contrast
+    /// with (1)): a well-formed but wrong-signer blob reverts InvalidSignature,
+    /// NOT InvalidUpdateData.
     function test_exactLengthProceedsPastLengthGate() public {
         bytes memory blob = _sign(0xBEEF, bytes32(uint256(9)), 5, -8, uint64(block.timestamp));
         assertEq(blob.length, 117, "blob must be 117 bytes");
@@ -386,7 +392,7 @@ contract FIOracleMonoHandler is StdUtils {
             abi.encodePacked("\x19Ethereum Signed Message:\n32", h)
         );
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, eth);
-        return abi.encodePacked(feedId, price, expo, publishTime, v, r, s);
+        return abi.encodePacked(feedId, price, expo, publishTime, r, s, v);
     }
 
     function _one(bytes memory blob) internal pure returns (bytes[] memory a) {

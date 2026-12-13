@@ -5,6 +5,22 @@ import {Test, console} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {FIOracle} from "../src/FIOracle.sol";
 import {IPriceOracle} from "../src/IPriceOracle.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
+
+contract ERC1271PriceSigner is IERC1271 {
+    address internal immutable key;
+
+    constructor(address key_) {
+        key = key_;
+    }
+
+    function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4) {
+        (bytes memory inner, ) = abi.decode(signature, (bytes, bytes));
+        (address recovered, ECDSA.RecoverError err, ) = ECDSA.tryRecover(hash, inner);
+        return err == ECDSA.RecoverError.NoError && recovered == key ? IERC1271.isValidSignature.selector : bytes4(0xffffffff);
+    }
+}
 
 contract FIOracleTest is Test {
     event PriceUpdated(
@@ -59,7 +75,7 @@ contract FIOracleTest is Test {
         );
         bytes32 ethSignedHash = _toEthSignedMessageHash(messageHash);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, ethSignedHash);
-        return abi.encodePacked(feedId, price, expo, publishTime, v, r, s);
+        return abi.encodePacked(feedId, price, expo, publishTime, r, s, v);
     }
 
     function _toEthSignedMessageHash(bytes32 hash) internal pure returns (bytes32) {
@@ -103,7 +119,7 @@ contract FIOracleTest is Test {
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongKey, ethSignedHash);
 
         bytes[] memory updateData = new bytes[](1);
-        updateData[0] = abi.encodePacked(AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp), v, r, s);
+        updateData[0] = abi.encodePacked(AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp), r, s, v);
 
         vm.expectRevert(FIOracle.InvalidSignature.selector);
         oracle.updatePriceFeeds(updateData);
@@ -140,6 +156,62 @@ contract FIOracleTest is Test {
         updateData[0] = hex"deadbeef";
 
         vm.expectRevert(FIOracle.InvalidUpdateData.selector);
+        oracle.updatePriceFeeds(updateData);
+    }
+
+    function testRejectsBlobWithoutSignature() public {
+        bytes[] memory updateData = new bytes[](1);
+        updateData[0] = abi.encodePacked(AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp));
+
+        vm.expectRevert(FIOracle.InvalidUpdateData.selector);
+        oracle.updatePriceFeeds(updateData);
+    }
+
+    function testRejectsVrsOrderedSignature() public {
+        bytes32 messageHash = keccak256(
+            abi.encodePacked(address(oracle), AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp))
+        );
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, _toEthSignedMessageHash(messageHash));
+        bytes[] memory updateData = new bytes[](1);
+        updateData[0] = abi.encodePacked(AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp), v, r, s);
+
+        vm.expectRevert(FIOracle.InvalidSignature.selector);
+        oracle.updatePriceFeeds(updateData);
+    }
+
+    function testAcceptsLongSignatureFromContractSigner() public {
+        ERC1271PriceSigner contractSigner = new ERC1271PriceSigner(signer);
+        vm.prank(admin);
+        oracle.setTrustedSigner(address(contractSigner));
+
+        bytes32 messageHash = keccak256(
+            abi.encodePacked(address(oracle), AAPL_FEED_ID, int64(15230000000), int32(-8), uint64(block.timestamp))
+        );
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, _toEthSignedMessageHash(messageHash));
+        bytes memory signature = abi.encode(abi.encodePacked(r, s, v), new bytes(2420));
+        bytes[] memory updateData = new bytes[](1);
+        updateData[0] = abi.encodePacked(AAPL_FEED_ID, int64(15230000000), int32(-8), uint64(block.timestamp), signature);
+
+        oracle.updatePriceFeeds(updateData);
+
+        assertEq(oracle.getPriceNoOlderThan(AAPL_FEED_ID, 60).price, 15230000000);
+    }
+
+    function testRejectsContractSignerThatDoesNotApprove() public {
+        ERC1271PriceSigner contractSigner = new ERC1271PriceSigner(makeAddr("other key"));
+        vm.prank(admin);
+        oracle.setTrustedSigner(address(contractSigner));
+
+        bytes32 messageHash = keccak256(
+            abi.encodePacked(address(oracle), AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp))
+        );
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, _toEthSignedMessageHash(messageHash));
+        bytes[] memory updateData = new bytes[](1);
+        updateData[0] = abi.encodePacked(
+            AAPL_FEED_ID, int64(100), int32(-8), uint64(block.timestamp), abi.encode(abi.encodePacked(r, s, v), "")
+        );
+
+        vm.expectRevert(FIOracle.InvalidSignature.selector);
         oracle.updatePriceFeeds(updateData);
     }
 
