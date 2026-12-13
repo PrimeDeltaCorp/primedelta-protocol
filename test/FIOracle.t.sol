@@ -22,6 +22,12 @@ contract ERC1271PriceSigner is IERC1271 {
     }
 }
 
+contract RevertingPriceSigner {
+    function isValidSignature(bytes32, bytes calldata) external pure returns (bytes4) {
+        revert("no");
+    }
+}
+
 contract FIOracleTest is Test {
     event PriceUpdated(
         bytes32 indexed feedId,
@@ -166,6 +172,18 @@ contract FIOracleTest is Test {
         );
         assertEq(p.price, 10000000000);
         assertEq(p.expo, -8);
+    }
+
+    function testRejectsWhenContractSignerReverts() public {
+        RevertingPriceSigner contractSigner = new RevertingPriceSigner();
+        vm.prank(admin);
+        oracle.setTrustedSigner(address(contractSigner));
+
+        bytes[] memory updateData = new bytes[](1);
+        updateData[0] = _signPrice(AAPL_FEED_ID, 100, -8, uint64(block.timestamp));
+
+        vm.expectRevert(FIOracle.InvalidSignature.selector);
+        oracle.updatePriceFeeds(updateData);
     }
 
     function testRejectsInvalidDataLength() public {
