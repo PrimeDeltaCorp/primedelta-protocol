@@ -3,11 +3,11 @@ pragma solidity 0.8.39;
 
 import {IPriceOracle} from "./IPriceOracle.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {AccessControl} from "@openzeppelin/contracts/access/AccessControl.sol";
 
 contract FIOracle is IPriceOracle, AccessControl {
-    using ECDSA for bytes32;
     using MessageHashUtils for bytes32;
 
     error InvalidSignature();
@@ -76,15 +76,13 @@ contract FIOracle is IPriceOracle, AccessControl {
     }
 
     /// @notice Updates price feeds with signed data from the trusted signer.
-    /// @param updateData Each element: abi.encodePacked(feedId, price, expo, publishTime, v, r, s)
+    /// @param updateData Each element: abi.encodePacked(feedId, price, expo, publishTime, signature)
     ///        feedId: bytes32 (32 bytes)
     ///        price: int64 (8 bytes)
     ///        expo: int32 (4 bytes)
     ///        publishTime: uint64 (8 bytes)
-    ///        v: uint8 (1 byte)
-    ///        r: bytes32 (32 bytes)
-    ///        s: bytes32 (32 bytes)
-    ///        Total: 117 bytes
+    ///        signature: the rest, an ECDSA signature by trustedSigner (65 bytes r ‖ s ‖ v)
+    ///        or any non-empty signature its ERC-1271 isValidSignature accepts
     function updatePriceFeeds(
         bytes[] calldata updateData
     ) external payable override {
@@ -127,7 +125,7 @@ contract FIOracle is IPriceOracle, AccessControl {
     }
 
     function _updateSingleFeed(bytes calldata data) private {
-        if (data.length != 117) {
+        if (data.length <= 52) {
             revert InvalidUpdateData();
         }
 
@@ -144,24 +142,21 @@ contract FIOracle is IPriceOracle, AccessControl {
             return;
         }
 
-        bytes32 messageHash = keccak256(
+        bytes32 digest = keccak256(
             abi.encodePacked(
-                block.chainid,
                 address(this),
                 feedId,
                 price,
                 expo,
                 publishTime
             )
-        );
-        bytes32 ethSignedHash = messageHash.toEthSignedMessageHash();
-
-        uint8 v = uint8(data[52]);
-        bytes32 r = bytes32(data[53:85]);
-        bytes32 s = bytes32(data[85:117]);
-
-        address recovered = ethSignedHash.recover(v, r, s);
-        if (recovered != trustedSigner) {
+        ).toEthSignedMessageHash();
+        bytes calldata signature = data[52:];
+        (address recovered, ECDSA.RecoverError err, ) = ECDSA.tryRecoverCalldata(digest, signature);
+        if (
+            (err != ECDSA.RecoverError.NoError || recovered != trustedSigner) &&
+            !SignatureChecker.isValidERC1271SignatureNowCalldata(trustedSigner, digest, signature)
+        ) {
             revert InvalidSignature();
         }
 
